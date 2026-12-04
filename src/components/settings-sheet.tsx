@@ -1,0 +1,401 @@
+import { useEffect, useRef, useState } from "react"
+import { PlayIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import { toast } from "sonner"
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Separator } from "@/components/ui/separator"
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Slider } from "@/components/ui/slider"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+
+import { DEFAULT_SETTINGS, type Settings } from "@/lib/settings"
+import {
+  addCustomSound,
+  builtinSounds,
+  deleteCustomSound,
+  engine,
+  listCustomSounds,
+  NONE,
+  SLOT_INFO,
+  type SoundOption,
+  type SoundSlot,
+} from "@/lib/sounds"
+import { getTemplate, resolveColors, TEMPLATES } from "@/templates"
+
+type Props = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  settings: Settings
+  onChange: (s: Settings) => void
+}
+
+export function SettingsSheet({ open, onOpenChange, settings, onChange }: Props) {
+  const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value })
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full gap-0 sm:max-w-md">
+        <SheetHeader>
+          <SheetTitle>Settings</SheetTitle>
+          <SheetDescription>Changes save on their own.</SheetDescription>
+        </SheetHeader>
+        <Tabs defaultValue="timer" className="min-h-0 flex-1 px-4 pb-4">
+          <TabsList className="w-full">
+            <TabsTrigger value="timer">Timer</TabsTrigger>
+            <TabsTrigger value="look">Look</TabsTrigger>
+            <TabsTrigger value="sounds">Sounds</TabsTrigger>
+          </TabsList>
+          <ScrollArea className="min-h-0 flex-1 pr-3">
+            <TabsContent value="timer" className="pt-4">
+              <TimerTab settings={settings} set={set} />
+            </TabsContent>
+            <TabsContent value="look" className="pt-4">
+              <LookTab settings={settings} onChange={onChange} />
+            </TabsContent>
+            <TabsContent value="sounds" className="pt-4">
+              <SoundsTab settings={settings} set={set} />
+            </TabsContent>
+          </ScrollArea>
+        </Tabs>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+// ---------- Timer ----------
+
+type SetFn = <K extends keyof Settings>(key: K, value: Settings[K]) => void
+
+function NumberField(props: {
+  id: string
+  label: string
+  description?: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  onChange: (n: number) => void
+}) {
+  const [text, setText] = useState(String(props.value))
+  const [seen, setSeen] = useState(props.value)
+  if (seen !== props.value) {
+    setSeen(props.value)
+    setText(String(props.value))
+  }
+  const commit = () => {
+    const n = parseFloat(text)
+    const v = Number.isFinite(n) ? Math.min(props.max, Math.max(props.min, n)) : props.value
+    setText(String(v))
+    if (v !== props.value) props.onChange(v)
+  }
+  return (
+    <Field>
+      <FieldLabel htmlFor={props.id}>{props.label}</FieldLabel>
+      <Input
+        id={props.id}
+        type="number"
+        inputMode="decimal"
+        min={props.min}
+        max={props.max}
+        step={props.step ?? 1}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && commit()}
+      />
+      {props.description && <FieldDescription>{props.description}</FieldDescription>}
+    </Field>
+  )
+}
+
+function TimerTab({ settings, set }: { settings: Settings; set: SetFn }) {
+  return (
+    <FieldGroup>
+      <div className="grid grid-cols-2 gap-4">
+        <NumberField id="work" label="Work (min)" value={settings.workMin} min={1} max={240} onChange={(v) => set("workMin", v)} />
+        <NumberField id="break" label="Break (min)" value={settings.breakMin} min={1} max={120} onChange={(v) => set("breakMin", v)} />
+        <NumberField id="sessions" label="Sessions" value={settings.sessions} min={1} max={24} onChange={(v) => set("sessions", v)} />
+        <NumberField
+          id="intro"
+          label="Start countdown (s)"
+          value={settings.introSec}
+          min={0}
+          max={60}
+          onChange={(v) => set("introSec", v)}
+        />
+      </div>
+      <Separator />
+      <div className="grid grid-cols-2 gap-4">
+        <NumberField
+          id="longEvery"
+          label="Long break every"
+          description="Sessions. 0 turns it off."
+          value={settings.longEvery}
+          min={0}
+          max={12}
+          onChange={(v) => set("longEvery", v)}
+        />
+        <NumberField id="longMin" label="Long break (min)" value={settings.longMin} min={1} max={120} onChange={(v) => set("longMin", v)} />
+      </div>
+      <p className="text-muted-foreground text-xs">Timer changes apply the next time you press Start.</p>
+    </FieldGroup>
+  )
+}
+
+// ---------- Look ----------
+
+function LookTab({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  const template = getTemplate(settings.templateId)
+  const colors = resolveColors(template, settings.colors)
+  const setColor = (key: string, value: string) =>
+    onChange({ ...settings, colors: { ...settings.colors, [template.id]: { ...settings.colors[template.id], [key]: value } } })
+  const resetColors = () => {
+    const rest = { ...settings.colors }
+    delete rest[template.id]
+    onChange({ ...settings, colors: rest })
+  }
+
+  return (
+    <FieldGroup>
+      <FieldSet>
+        <FieldLegend>Template</FieldLegend>
+        <RadioGroup value={template.id} onValueChange={(id) => onChange({ ...settings, templateId: id })} className="gap-3">
+          {TEMPLATES.map((t) => {
+            const c = resolveColors(t, settings.colors)
+            return (
+              <Label
+                key={t.id}
+                htmlFor={`tpl-${t.id}`}
+                className="has-[[data-state=checked]]:border-primary flex cursor-pointer items-start gap-3 rounded-lg border p-3"
+              >
+                <RadioGroupItem id={`tpl-${t.id}`} value={t.id} className="mt-0.5" />
+                <div className="flex flex-1 flex-col gap-1">
+                  <span className="font-medium">{t.name}</span>
+                  <span className="text-muted-foreground text-xs font-normal leading-snug">{t.description}</span>
+                  <div className="mt-1 flex gap-1">
+                    {t.colors.map((cd) => (
+                      <span key={cd.key} className="size-4 rounded-full border" style={{ background: c[cd.key] }} title={cd.label} />
+                    ))}
+                  </div>
+                </div>
+              </Label>
+            )
+          })}
+        </RadioGroup>
+      </FieldSet>
+      <Separator />
+      <FieldSet>
+        <div className="flex items-center justify-between">
+          <FieldLegend className="mb-0">{template.name} colors</FieldLegend>
+          <Button variant="ghost" size="sm" onClick={resetColors}>
+            <RotateCcwIcon /> Reset
+          </Button>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          {template.colors.map((cd) => (
+            <Field key={cd.key} orientation="horizontal">
+              <Input
+                id={`color-${cd.key}`}
+                type="color"
+                value={colors[cd.key]}
+                onChange={(e) => setColor(cd.key, e.target.value)}
+                className="h-9 w-12 shrink-0 cursor-pointer p-1"
+              />
+              <FieldLabel htmlFor={`color-${cd.key}`} className="font-normal">
+                {cd.label}
+              </FieldLabel>
+            </Field>
+          ))}
+        </div>
+      </FieldSet>
+    </FieldGroup>
+  )
+}
+
+// ---------- Sounds ----------
+
+function SoundsTab({ settings, set }: { settings: Settings; set: SetFn }) {
+  const [custom, setCustom] = useState<SoundOption[]>([])
+  const fileRef = useRef<HTMLInputElement>(null)
+  const builtins = builtinSounds()
+
+  useEffect(() => {
+    listCustomSounds().then(setCustom).catch(() => setCustom([]))
+  }, [])
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return
+    for (const f of Array.from(files)) {
+      if (!f.type.startsWith("audio/")) {
+        toast.error(`${f.name} isn't an audio file`)
+        continue
+      }
+      if (f.size > 15 * 1024 * 1024) {
+        toast.error(`${f.name} is over 15 MB`)
+        continue
+      }
+      const s = await addCustomSound(f)
+      setCustom((c) => [...c, s])
+      toast.success(`Added “${s.name}”`, { description: "Pick it for any sound below." })
+    }
+    if (fileRef.current) fileRef.current.value = ""
+  }
+
+  const remove = async (s: SoundOption) => {
+    await deleteCustomSound(s.id)
+    setCustom((c) => c.filter((x) => x.id !== s.id))
+    // anything that used it falls back to the default
+    const sounds = { ...settings.sounds }
+    for (const slot of Object.keys(sounds) as SoundSlot[]) if (sounds[slot] === s.id) sounds[slot] = DEFAULT_SETTINGS.sounds[slot]
+    set("sounds", sounds)
+    toast(`Removed “${s.name}”`)
+  }
+
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel>Volume</FieldLabel>
+        <Slider
+          value={[settings.volume]}
+          min={0}
+          max={1}
+          step={0.05}
+          onValueChange={([v]) => {
+            set("volume", v)
+            engine.setVolume(v)
+          }}
+        />
+      </Field>
+      <Separator />
+      {(Object.keys(SLOT_INFO) as SoundSlot[]).map((slot) => (
+        <Field key={slot}>
+          <FieldLabel>{SLOT_INFO[slot].label}</FieldLabel>
+          <div className="flex gap-2">
+            <Select value={settings.sounds[slot]} onValueChange={(v) => set("sounds", { ...settings.sounds, [slot]: v })}>
+              <SelectTrigger className="flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>None</SelectItem>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>Built in</SelectLabel>
+                  {builtins.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+                {custom.length > 0 && (
+                  <>
+                    <SelectSeparator />
+                    <SelectGroup>
+                      <SelectLabel>Your sounds</SelectLabel>
+                      {custom.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </>
+                )}
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={`Play ${SLOT_INFO[slot].label}`}
+              disabled={settings.sounds[slot] === NONE}
+              onClick={() => engine.preview(settings.sounds[slot])}
+            >
+              <PlayIcon />
+            </Button>
+          </div>
+          <FieldDescription>{SLOT_INFO[slot].description}</FieldDescription>
+        </Field>
+      ))}
+      <div className="grid grid-cols-2 gap-4">
+        <NumberField
+          id="tickWindow"
+          label="Tick for the last (s)"
+          description="0 turns ticking off."
+          value={settings.tickWindowSec}
+          min={0}
+          max={60}
+          onChange={(v) => set("tickWindowSec", v)}
+        />
+        <Field>
+          <FieldLabel>Tick every</FieldLabel>
+          <Select value={String(settings.tickIntervalSec)} onValueChange={(v) => set("tickIntervalSec", Number(v))}>
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="0.5">Half second</SelectItem>
+              <SelectItem value="1">Second</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+      </div>
+      <Separator />
+      <FieldSet>
+        <FieldLegend>Your sounds</FieldLegend>
+        <FieldDescription>Upload MP3, WAV or OGG files. They stay in this browser.</FieldDescription>
+        <input ref={fileRef} type="file" accept="audio/*" multiple hidden onChange={(e) => upload(e.target.files)} />
+        <Button variant="outline" onClick={() => fileRef.current?.click()}>
+          <UploadIcon /> Upload sounds
+        </Button>
+        {custom.length > 0 && (
+          <ul className="flex flex-col divide-y rounded-lg border">
+            {custom.map((c) => (
+              <li key={c.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                <span className="flex-1 truncate">{c.name}</span>
+                <Button variant="ghost" size="icon-sm" aria-label={`Play ${c.name}`} onClick={() => engine.preview(c.id)}>
+                  <PlayIcon />
+                </Button>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Delete ${c.name}`}>
+                      <Trash2Icon />
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Delete “{c.name}”?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        Sounds that use it go back to their defaults. You can upload it again later.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction variant="destructive" onClick={() => remove(c)}>
+                        Delete
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </li>
+            ))}
+          </ul>
+        )}
+      </FieldSet>
+    </FieldGroup>
+  )
+}
