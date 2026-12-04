@@ -131,3 +131,18 @@
     @apply font-sans;
     }
 }
+/* Paused timer: a slow breath (fade + slight shrink) instead of a blink.
+   Uses the standalone `scale` property so it never fights a template's translate. */
+@theme {
+    --animate-breathe: breathe 3.2s ease-in-out infinite;
+}
+@keyframes breathe {
+    0%, 100% { opacity: 1; scale: 1; }
+    50% { opacity: .5; scale: .965; }
+}
+@media (prefers-reduced-motion: reduce) {
+    @keyframes breathe {
+        0%, 100% { opacity: 1; }
+        50% { opacity: .55; }
+    }
+}

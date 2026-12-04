@@ -37,7 +37,7 @@ function MidnightView({ snap, colors, sessions }: TimerViewProps) {
             {intro ? "STARTING IN" : phaseLabel(snap)}
           </span>
           <span
-            className={`font-light tabular-nums leading-none ${snap.mode === "paused" ? "animate-pulse" : ""}`}
+            className={`font-light tabular-nums leading-none ${snap.mode === "paused" ? "animate-breathe" : ""}`}
             style={{ fontSize: intro ? "min(20vh, 22vw)" : "min(15vh, 16vw)" }}
           >
             {intro ? Math.ceil(snap.remainingMs / 1000) : `${m}:${s}`}

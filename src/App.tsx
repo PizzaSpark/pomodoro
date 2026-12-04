@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { MaximizeIcon, MinimizeIcon, PauseIcon, PlayIcon, SettingsIcon, SkipForwardIcon, SquareIcon } from "lucide-react"
 
 import { SettingsSheet } from "@/components/settings-sheet"
@@ -101,6 +101,19 @@ export default function App() {
     if (document.fullscreenElement) void document.exitFullscreen()
     else void document.documentElement.requestFullscreen?.()
   }
+  // two taps within 350 ms count as a double-tap; keyboard activation (Enter/Space
+  // on the focused button, detail 0) acts at once
+  const lastTap = useRef(0)
+  const onTimeTap = (e: React.MouseEvent) => {
+    if (snap.mode === "idle" || e.detail === 0) return primary()
+    const now = performance.now()
+    if (now - lastTap.current < 350) {
+      lastTap.current = 0
+      primary()
+    } else lastTap.current = now
+  }
+  const coarsePointer = useMemo(() => window.matchMedia("(pointer: coarse)").matches, [])
+
   const primary = () => {
     if (snap.mode === "done") {
       timer.stop()
@@ -143,24 +156,26 @@ export default function App() {
       >
         <template.View {...viewProps} />
 
-        {/* tap/click the middle (where every template puts the time) = Space.
-            Only the middle, so a tap elsewhere just wakes the controls. */}
+        {/* The middle of the screen, where every template puts the time.
+            Before a run: one tap starts. During a run: a double-tap pauses or
+            resumes, so the single tap people use to bring up the controls can't
+            pause by accident. */}
         {snap.mode !== "done" && (
           <button
             type="button"
             aria-label={snap.mode === "running" ? "Pause" : snap.mode === "paused" ? "Resume" : "Start"}
-            onClick={primary}
-            className="absolute inset-x-[12%] inset-y-[30%] cursor-pointer rounded-3xl outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-white/60"
+            onClick={onTimeTap}
+            className="absolute inset-x-[12%] inset-y-[30%] cursor-pointer touch-manipulation select-none rounded-3xl outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-white/60"
           />
         )}
         {snap.mode === "paused" && (
           <p
             className={cn(
-              "pointer-events-none absolute inset-x-0 bottom-[11%] text-center text-sm opacity-90 portrait:bottom-[14%]",
+              "animate-in fade-in pointer-events-none absolute inset-x-0 bottom-[11%] text-center text-sm opacity-90 duration-700 portrait:bottom-[14%]",
               fg,
             )}
           >
-            Paused · tap the time to resume
+            Paused · {coarsePointer ? "double-tap" : "double-click"} the time to resume
           </p>
         )}
 

@@ -55,7 +55,7 @@ function ClassicView(props: TimerViewProps) {
       </p>
       <div
         className={`absolute inset-x-0 top-[53.8%] -translate-y-1/2 whitespace-nowrap text-center text-[min(39vh,22vw)] tabular-nums leading-none portrait:top-1/2 portrait:text-[26vw] ${
-          snap.mode === "paused" ? "animate-pulse" : ""
+          snap.mode === "paused" ? "animate-breathe" : ""
         }`}
       >
         {m}
