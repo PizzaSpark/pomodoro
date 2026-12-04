@@ -44,28 +44,29 @@ function ClassicView(props: TimerViewProps) {
   const session = snap.phase?.session ?? 1
 
   return (
+    // Landscape: the video's 16:9 frame positions. Portrait (phones): the label,
+    // clock and line close up around the middle, so they read as one group.
     <div className="absolute inset-0 select-none" style={{ ...font, color: fg, fontWeight: 300 }}>
       <p
-        className="absolute inset-x-0 top-[21.9%] m-0 -translate-y-1/2 text-center tracking-[.04em]"
-        style={{ fontSize: "min(6.4vh, 3.6vw)", fontWeight: 400 }}
+        className="absolute inset-x-0 top-[21.9%] m-0 -translate-y-1/2 text-center text-[min(6.4vh,3.6vw)] tracking-[.04em] portrait:top-[calc(50%-21vw)] portrait:text-[max(15px,5.2vw)]"
+        style={{ fontWeight: 400 }}
       >
         {phaseLabel(snap)}
       </p>
       <div
-        className={`absolute inset-x-0 top-[53.8%] -translate-y-1/2 whitespace-nowrap text-center tabular-nums leading-none ${
+        className={`absolute inset-x-0 top-[53.8%] -translate-y-1/2 whitespace-nowrap text-center text-[min(39vh,22vw)] tabular-nums leading-none portrait:top-1/2 portrait:text-[26vw] ${
           snap.mode === "paused" ? "animate-pulse" : ""
         }`}
-        style={{ fontSize: "min(39vh, 22vw)" }}
       >
         {m}
         <span className="mx-[.16em] inline-block -translate-y-[.06em]">:</span>
         {s}
       </div>
-      <div className="absolute inset-x-0 top-[80.6%]" style={{ height: "max(3px, 1.7vh)" }}>
+      <div className="absolute inset-x-0 top-[80.6%] h-[max(3px,1.7vh)] portrait:top-[calc(50%+18vw)] portrait:h-[max(4px,1.3vw)]">
         <ProgressFill snap={snap} color={fg} />
       </div>
       {(snap.mode === "running" || snap.mode === "paused") && (
-        <p className="absolute inset-x-0 bottom-[5%] m-0 text-center tracking-[.08em] opacity-75" style={{ fontSize: "min(2.6vh, 1.6vw)" }}>
+        <p className="absolute inset-x-0 bottom-[5%] m-0 text-center text-[max(11px,min(2.6vh,1.6vw))] tracking-[.08em] opacity-75 portrait:bottom-[max(6%,env(safe-area-inset-bottom))]">
           SESSION {session} OF {props.sessions}
         </p>
       )}

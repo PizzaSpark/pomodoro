@@ -51,7 +51,7 @@ export function SettingsSheet({ open, onOpenChange, settings, onChange }: Props)
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 sm:max-w-md">
+      <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <SheetHeader>
           <SheetTitle>Settings</SheetTitle>
           <SheetDescription>Changes save on their own.</SheetDescription>
@@ -62,7 +62,11 @@ export function SettingsSheet({ open, onOpenChange, settings, onChange }: Props)
             <TabsTrigger value="look">Look</TabsTrigger>
             <TabsTrigger value="sounds">Sounds</TabsTrigger>
           </TabsList>
-          <ScrollArea className="min-h-0 flex-1 pr-3">
+          {/* soft fade at the top edge so scrolled content reads as scrolling, not clipped */}
+          <ScrollArea
+            className="min-h-0 flex-1 pr-3"
+            style={{ maskImage: "linear-gradient(to bottom, transparent 0, #000 18px)", WebkitMaskImage: "linear-gradient(to bottom, transparent 0, #000 18px)" }}
+          >
             <TabsContent value="timer" className="pt-4">
               <TimerTab settings={settings} set={set} />
             </TabsContent>
@@ -83,16 +87,28 @@ export function SettingsSheet({ open, onOpenChange, settings, onChange }: Props)
 
 type SetFn = <K extends keyof Settings>(key: K, value: Settings[K]) => void
 
-function NumberField(props: {
+type NumberProps = {
   id: string
-  label: string
-  description?: string
   value: number
   min: number
   max: number
   step?: number
+  className?: string
   onChange: (n: number) => void
-}) {
+}
+
+function NumberField({ label, description, ...props }: NumberProps & { label: string; description?: string }) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={props.id}>{label}</FieldLabel>
+      <NumberInput {...props} />
+      {description && <FieldDescription>{description}</FieldDescription>}
+    </Field>
+  )
+}
+
+/** A number box that only applies its value (clamped) on blur or Enter, so typing isn't fought. */
+function NumberInput(props: NumberProps) {
   const [text, setText] = useState(String(props.value))
   const [seen, setSeen] = useState(props.value)
   if (seen !== props.value) {
@@ -106,22 +122,19 @@ function NumberField(props: {
     if (v !== props.value) props.onChange(v)
   }
   return (
-    <Field>
-      <FieldLabel htmlFor={props.id}>{props.label}</FieldLabel>
-      <Input
-        id={props.id}
-        type="number"
-        inputMode="decimal"
-        min={props.min}
-        max={props.max}
-        step={props.step ?? 1}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === "Enter" && commit()}
-      />
-      {props.description && <FieldDescription>{props.description}</FieldDescription>}
-    </Field>
+    <Input
+      id={props.id}
+      type="number"
+      inputMode="decimal"
+      min={props.min}
+      max={props.max}
+      step={props.step ?? 1}
+      value={text}
+      className={props.className}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+    />
   )
 }
 
@@ -331,29 +344,32 @@ function SoundsTab({ settings, set }: { settings: Settings; set: SetFn }) {
           <FieldDescription>{SLOT_INFO[slot].description}</FieldDescription>
         </Field>
       ))}
-      <div className="grid grid-cols-2 gap-4">
-        <NumberField
-          id="tickWindow"
-          label="Tick for the last (s)"
-          description="0 turns ticking off."
-          value={settings.tickWindowSec}
-          min={0}
-          max={60}
-          onChange={(v) => set("tickWindowSec", v)}
-        />
-        <Field>
-          <FieldLabel>Tick every</FieldLabel>
+      <Field>
+        <FieldLabel htmlFor="tickWindow">Countdown ticking</FieldLabel>
+        {/* reads as a sentence and wraps on narrow screens instead of squeezing two columns */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
+          <span>Last</span>
+          <NumberInput
+            id="tickWindow"
+            className="w-16"
+            value={settings.tickWindowSec}
+            min={0}
+            max={60}
+            onChange={(v) => set("tickWindowSec", v)}
+          />
+          <span>seconds, every</span>
           <Select value={String(settings.tickIntervalSec)} onValueChange={(v) => set("tickIntervalSec", Number(v))}>
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-32" aria-label="Tick every">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="0.5">Half second</SelectItem>
-              <SelectItem value="1">Second</SelectItem>
+              <SelectItem value="0.5">half second</SelectItem>
+              <SelectItem value="1">second</SelectItem>
             </SelectContent>
           </Select>
-        </Field>
-      </div>
+        </div>
+        <FieldDescription>Set 0 seconds to turn ticking off.</FieldDescription>
+      </Field>
       <Separator />
       <FieldSet>
         <FieldLegend>Your sounds</FieldLegend>

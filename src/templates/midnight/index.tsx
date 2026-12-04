@@ -33,7 +33,7 @@ function MidnightView({ snap, colors, sessions }: TimerViewProps) {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-[2vh]">
-          <span className="font-medium tracking-[.3em]" style={{ color: accent, fontSize: "min(2.6vh, 3vw)" }}>
+          <span className="font-medium tracking-[.3em]" style={{ color: accent, fontSize: "max(11px, min(2.6vh, 3vw))" }}>
             {intro ? "STARTING IN" : phaseLabel(snap)}
           </span>
           <span
@@ -43,7 +43,7 @@ function MidnightView({ snap, colors, sessions }: TimerViewProps) {
             {intro ? Math.ceil(snap.remainingMs / 1000) : `${m}:${s}`}
           </span>
           {!intro && snap.mode !== "idle" && (
-            <span className="opacity-50" style={{ fontSize: "min(2vh, 2.6vw)" }}>
+            <span className="opacity-50" style={{ fontSize: "max(11px, min(2vh, 2.6vw))" }}>
               {snap.mode === "done" ? "All sessions done" : `Session ${snap.phase?.session} of ${sessions}`}
             </span>
           )}

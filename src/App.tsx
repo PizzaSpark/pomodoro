@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { MaximizeIcon, MinimizeIcon, PauseIcon, PlayIcon, SettingsIcon, SkipForwardIcon, SquareIcon } from "lucide-react"
 
 import { SettingsSheet } from "@/components/settings-sheet"
+import { useWakeLock } from "@/hooks/use-wake-lock"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Toaster } from "@/components/ui/sonner"
@@ -49,6 +50,12 @@ export default function App() {
   const viewProps = { snap, colors, sessions }
   const bg = template.background(viewProps)
   const active = snap.mode === "running" || snap.mode === "paused"
+  useWakeLock(snap.mode === "running")
+
+  // phone browser bar matches the background
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg)
+  }, [bg])
 
   // tab title
   useEffect(() => {
@@ -135,6 +142,27 @@ export default function App() {
         style={{ background: bg }}
       >
         <template.View {...viewProps} />
+
+        {/* tap/click the middle (where every template puts the time) = Space.
+            Only the middle, so a tap elsewhere just wakes the controls. */}
+        {snap.mode !== "done" && (
+          <button
+            type="button"
+            aria-label={snap.mode === "running" ? "Pause" : snap.mode === "paused" ? "Resume" : "Start"}
+            onClick={primary}
+            className="absolute inset-x-[12%] inset-y-[30%] cursor-pointer rounded-3xl outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-white/60"
+          />
+        )}
+        {snap.mode === "paused" && (
+          <p
+            className={cn(
+              "pointer-events-none absolute inset-x-0 bottom-[11%] text-center text-sm opacity-90 portrait:bottom-[14%]",
+              fg,
+            )}
+          >
+            Paused · tap the time to resume
+          </p>
+        )}
 
         {/* top-right controls */}
         <nav
