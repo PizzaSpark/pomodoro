@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { LinkIcon, PlayIcon, PlusIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import { CheckIcon, ChevronsUpDownIcon, PlayIcon, PlusIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -14,6 +14,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -29,6 +31,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   BUILTIN_STATIONS,
   fetchYouTubeTitle,
+  findStation,
   NO_MUSIC,
   parseYouTubeId,
   PHASE_NAMES,
@@ -48,6 +51,7 @@ import {
   type SoundOption,
   type SoundSlot,
 } from "@/lib/sounds"
+import { cn } from "@/lib/utils"
 import { getTemplate, resolveColors, TEMPLATES } from "@/templates"
 
 type Props = {
@@ -436,31 +440,7 @@ function SoundsTab({ settings, set }: { settings: Settings; set: SetFn }) {
 const PHASE_ORDER: PhaseKind[] = ["work", "break", "long", "intro"]
 
 function MusicTab({ music, onChange }: { music: MusicSettings; onChange: (m: MusicSettings) => void }) {
-  const [link, setLink] = useState("")
-  const [adding, setAdding] = useState(false)
   const set = <K extends keyof MusicSettings>(key: K, value: MusicSettings[K]) => onChange({ ...music, [key]: value })
-
-  const add = async () => {
-    const videoId = parseYouTubeId(link)
-    if (!videoId) {
-      toast.error("That doesn't look like a YouTube link")
-      return
-    }
-    const existing = [...BUILTIN_STATIONS, ...music.custom].find((s) => s.videoId === videoId)
-    if (existing) {
-      onChange({ ...music, stationId: existing.id })
-      setLink("")
-      toast(`“${existing.name}” is already in the list`, { description: "Picked it for you." })
-      return
-    }
-    setAdding(true)
-    const name = (await fetchYouTubeTitle(videoId)) ?? `YouTube ${videoId}`
-    setAdding(false)
-    const station: Station = { id: `yt:${videoId}`, name, videoId }
-    onChange({ ...music, custom: [...music.custom, station], stationId: station.id })
-    setLink("")
-    toast.success(`Added “${name}”`)
-  }
 
   const remove = (st: Station) => {
     onChange({
@@ -474,38 +454,12 @@ function MusicTab({ music, onChange }: { music: MusicSettings; onChange: (m: Mus
   return (
     <FieldGroup>
       <Field>
-        <FieldLabel>Station</FieldLabel>
-        <Select value={music.stationId} onValueChange={(v) => set("stationId", v)}>
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NO_MUSIC}>No music</SelectItem>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel>Lofi Girl live radios</SelectLabel>
-              {BUILTIN_STATIONS.map((st) => (
-                <SelectItem key={st.id} value={st.id}>
-                  {st.name}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            {music.custom.length > 0 && (
-              <>
-                <SelectSeparator />
-                <SelectGroup>
-                  <SelectLabel>Your links</SelectLabel>
-                  {music.custom.map((st) => (
-                    <SelectItem key={st.id} value={st.id}>
-                      {st.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </>
-            )}
-          </SelectContent>
-        </Select>
-        <FieldDescription>Streams from YouTube. Pauses with the timer, and live radios pick up live when it resumes.</FieldDescription>
+        <FieldLabel htmlFor="station">Station</FieldLabel>
+        <StationPicker music={music} onChange={onChange} />
+        <FieldDescription>
+          Search {BUILTIN_STATIONS.length} Lofi Girl live radios, or paste any YouTube link to add it. Fades out on breaks and pauses
+          and back in when work resumes.
+        </FieldDescription>
       </Field>
 
       <FieldSet>
@@ -532,45 +486,106 @@ function MusicTab({ music, onChange }: { music: MusicSettings; onChange: (m: Mus
         <FieldDescription>Separate from the bell and ticks. Press M while the timer runs to mute.</FieldDescription>
       </Field>
 
-      <Separator />
-
-      <FieldSet>
-        <FieldLegend>Add a YouTube link</FieldLegend>
-        <FieldDescription>Any video, playlist video or live stream. It's added to the list and picked.</FieldDescription>
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void add()
-          }}
-        >
-          <div className="relative flex-1">
-            <LinkIcon className="text-muted-foreground pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2" />
-            <Input
-              value={link}
-              onChange={(e) => setLink(e.target.value)}
-              placeholder="https://youtu.be/…"
-              className="pl-8"
-              aria-label="YouTube link"
-            />
-          </div>
-          <Button type="submit" variant="outline" disabled={!link.trim() || adding}>
-            <PlusIcon /> Add
-          </Button>
-        </form>
-        {music.custom.length > 0 && (
-          <ul className="flex flex-col divide-y rounded-lg border">
-            {music.custom.map((st) => (
-              <li key={st.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
-                <span className="flex-1 truncate">{st.name}</span>
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${st.name}`} onClick={() => remove(st)}>
-                  <Trash2Icon />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </FieldSet>
+      {music.custom.length > 0 && (
+        <>
+          <Separator />
+          <FieldSet>
+            <FieldLegend>Your links</FieldLegend>
+            <ul className="flex flex-col divide-y rounded-lg border">
+              {music.custom.map((st) => (
+                <li key={st.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                  <span className="flex-1 truncate">{st.name}</span>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Remove ${st.name}`} onClick={() => remove(st)}>
+                    <Trash2Icon />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </FieldSet>
+        </>
+      )}
     </FieldGroup>
+  )
+}
+
+/** A searchable station list. Pasting a YouTube link offers to add it. */
+function StationPicker({ music, onChange }: { music: MusicSettings; onChange: (m: MusicSettings) => void }) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const [adding, setAdding] = useState(false)
+  const current = findStation(music)
+  const pastedId = parseYouTubeId(query)
+  const known = pastedId ? [...BUILTIN_STATIONS, ...music.custom].find((s) => s.videoId === pastedId) : undefined
+
+  const pick = (stationId: string) => {
+    onChange({ ...music, stationId })
+    setOpen(false)
+    setQuery("")
+  }
+
+  const add = async (videoId: string) => {
+    setAdding(true)
+    const name = (await fetchYouTubeTitle(videoId)) ?? `YouTube ${videoId}`
+    setAdding(false)
+    const station: Station = { id: `yt:${videoId}`, name, videoId }
+    onChange({ ...music, custom: [...music.custom, station], stationId: station.id })
+    setOpen(false)
+    setQuery("")
+    toast.success(`Added “${name}”`)
+  }
+
+  const item = (st: Station) => (
+    <CommandItem key={st.id} value={st.id} keywords={[st.name, st.tags ?? ""]} onSelect={() => pick(st.id)}>
+      <span className="truncate">{st.name}</span>
+      <CheckIcon className={cn("ml-auto", music.stationId === st.id ? "opacity-100" : "opacity-0")} />
+    </CommandItem>
+  )
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button id="station" variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal">
+          <span className="truncate">{current?.name ?? "No music"}</span>
+          <ChevronsUpDownIcon className="opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+        <Command>
+          <CommandInput value={query} onValueChange={setQuery} placeholder="Search, or paste a YouTube link…" />
+          <CommandList>
+            {/* a pasted link is never a search term, so these stay up whatever the filter says */}
+            {pastedId &&
+              (known ? (
+                <CommandGroup forceMount heading="Already in the list">
+                  <CommandItem forceMount value={`known:${known.id}`} onSelect={() => pick(known.id)}>
+                    <span className="truncate">{known.name}</span>
+                  </CommandItem>
+                </CommandGroup>
+              ) : (
+                <CommandGroup forceMount heading="YouTube link">
+                  <CommandItem forceMount value={`add:${pastedId}`} disabled={adding} onSelect={() => void add(pastedId)}>
+                    <PlusIcon /> {adding ? "Adding…" : "Add this video and play it"}
+                  </CommandItem>
+                </CommandGroup>
+              ))}
+            {!pastedId && <CommandEmpty>No station matches. Paste a YouTube link to add your own.</CommandEmpty>}
+            <CommandGroup>
+              <CommandItem value={NO_MUSIC} keywords={["no music", "off", "none", "silence"]} onSelect={() => pick(NO_MUSIC)}>
+                No music
+                <CheckIcon className={cn("ml-auto", music.stationId === NO_MUSIC ? "opacity-100" : "opacity-0")} />
+              </CommandItem>
+            </CommandGroup>
+            <CommandSeparator />
+            <CommandGroup heading="Lofi Girl live radios">{BUILTIN_STATIONS.map(item)}</CommandGroup>
+            {music.custom.length > 0 && (
+              <>
+                <CommandSeparator />
+                <CommandGroup heading="Your links">{music.custom.map(item)}</CommandGroup>
+              </>
+            )}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   )
 }
