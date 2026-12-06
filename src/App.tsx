@@ -24,6 +24,10 @@ import {
 import { getTemplate, resolveColors } from "@/templates"
 import { formatClock, phaseLabel } from "@/templates/types"
 
+/** How often the "how to resume" hint shows under "Paused" before it's learned. */
+const PAUSE_HINT_KEY = "pomodoro.pauseHints"
+const PAUSE_HINT_TIMES = 3
+
 export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [timer] = useState(() => new PomodoroTimer(settings))
@@ -112,10 +116,30 @@ export default function App() {
     const now = performance.now()
     if (now - lastTap.current < 350) {
       lastTap.current = 0
+      // they know the double-tap now: no more hints
+      if (snap.mode === "paused") localStorage.setItem(PAUSE_HINT_KEY, String(PAUSE_HINT_TIMES))
       primary()
     } else lastTap.current = now
   }
   const coarsePointer = useMemo(() => window.matchMedia("(pointer: coarse)").matches, [])
+
+  // the ways to resume are spelled out the first few times only, then it's just "Paused"
+  // (decided once per pause, when the mode changes, so it doesn't vanish mid-pause)
+  const [hint, setHint] = useState({ mode: snap.mode, show: false })
+  if (hint.mode !== snap.mode) {
+    const seen = Number(localStorage.getItem(PAUSE_HINT_KEY)) || 0
+    setHint({ mode: snap.mode, show: snap.mode === "paused" && seen < PAUSE_HINT_TIMES })
+  }
+  const pauseHint = hint.show
+  // counts as seen once it has been up a moment (a resumed run passes through "paused" for an instant)
+  useEffect(() => {
+    if (!hint.show) return
+    const t = window.setTimeout(() => {
+      const seen = Number(localStorage.getItem(PAUSE_HINT_KEY)) || 0
+      localStorage.setItem(PAUSE_HINT_KEY, String(seen + 1))
+    }, 1000)
+    return () => clearTimeout(t)
+  }, [hint])
 
   const primary = () => {
     if (snap.mode === "done") {
@@ -173,14 +197,27 @@ export default function App() {
           />
         )}
         {snap.mode === "paused" && (
-          <p
+          <div
             className={cn(
-              "animate-in fade-in pointer-events-none absolute inset-x-0 bottom-[11%] text-center text-sm opacity-90 duration-700 portrait:bottom-[14%]",
+              "animate-in fade-in pointer-events-none absolute inset-x-0 bottom-[11%] flex flex-col items-center gap-1.5 px-6 text-center duration-700 portrait:bottom-[14%]",
               fg,
             )}
           >
-            Paused · {coarsePointer ? "double-tap" : "double-click"} the time to resume
-          </p>
+            <p className="text-sm opacity-90">Paused</p>
+            {pauseHint && (
+              <p className="text-xs leading-relaxed opacity-70">
+                {coarsePointer ? (
+                  <>
+                    Double-tap the time, or the <PlayIcon className="inline size-3 align-[-1px]" /> button, to resume
+                  </>
+                ) : (
+                  <>
+                    Press <Kbd>Space</Kbd> or the <PlayIcon className="inline size-3 align-[-1px]" /> button, or double-click the time to resume
+                  </>
+                )}
+              </p>
+            )}
+          </div>
         )}
 
         {/* top-right controls */}
