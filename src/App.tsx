@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { MaximizeIcon, MinimizeIcon, PauseIcon, PlayIcon, SettingsIcon, SkipForwardIcon, SquareIcon } from "lucide-react"
+import { MaximizeIcon, MinimizeIcon, MusicIcon, PauseIcon, PlayIcon, SettingsIcon, SkipForwardIcon, SquareIcon, VolumeOffIcon } from "lucide-react"
 
 import { SettingsSheet } from "@/components/settings-sheet"
+import { useMusic } from "@/hooks/use-music"
 import { useWakeLock } from "@/hooks/use-wake-lock"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
@@ -51,6 +52,8 @@ export default function App() {
   const bg = template.background(viewProps)
   const active = snap.mode === "running" || snap.mode === "paused"
   useWakeLock(snap.mode === "running")
+  const [muted, setMuted] = useState(false)
+  const music = useMusic(settings.music, snap, muted)
 
   // phone browser bar matches the background
   useEffect(() => {
@@ -135,6 +138,7 @@ export default function App() {
       } else if (e.key === "f" || e.key === "F") toggleFullscreen()
       else if (e.key === "s" || e.key === "S") setSettingsOpen(true)
       else if (e.key === "n" || e.key === "N") timer.skip()
+      else if ((e.key === "m" || e.key === "M") && music.station) setMuted((m) => !m)
       else if (e.key === "Escape" && !document.fullscreenElement) timer.stop()
     }
     window.addEventListener("keydown", onKey)
@@ -199,6 +203,11 @@ export default function App() {
               </IconButton>
             </>
           )}
+          {music.station && (
+            <IconButton label={muted ? "Unmute music" : "Mute music"} kbd="M" className={ghost} onClick={() => setMuted((m) => !m)}>
+              {muted ? <VolumeOffIcon /> : <MusicIcon />}
+            </IconButton>
+          )}
           <IconButton label={fullscreen ? "Exit fullscreen" : "Fullscreen"} kbd="F" className={ghost} onClick={toggleFullscreen}>
             {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
           </IconButton>
@@ -206,6 +215,28 @@ export default function App() {
             <SettingsIcon />
           </IconButton>
         </nav>
+
+        {/* now playing, bottom-left with the other controls */}
+        {music.station && (music.state === "playing" || music.state === "loading" || music.state === "error") && (
+          <p
+            className={cn(
+              "absolute bottom-4 left-4 flex max-w-[60vw] items-center gap-1.5 truncate text-xs transition-opacity duration-300",
+              fg,
+              controlsVisible ? "opacity-80" : "opacity-0",
+            )}
+          >
+            <MusicIcon className={cn("size-3.5 shrink-0", music.state === "playing" && "animate-pulse")} />
+            <span className="truncate">
+              {music.state === "error" ? `Couldn't play ${music.station.name}` : music.station.name}
+            </span>
+          </p>
+        )}
+        {/* hidden YouTube player for the music */}
+        <div
+          ref={music.hostRef}
+          aria-hidden
+          className="pointer-events-none fixed -left-[400px] top-0 size-[200px] overflow-hidden opacity-0"
+        />
 
         {/* start / again */}
         {(snap.mode === "idle" || snap.mode === "done") && (
@@ -221,6 +252,12 @@ export default function App() {
             {snap.mode === "idle" && (
               <p className={cn("flex items-center gap-1.5 text-xs opacity-80", fg)}>
                 <Kbd>Space</Kbd> start / pause <Kbd>F</Kbd> fullscreen <Kbd>S</Kbd> settings
+                {music.station && (
+                  <>
+                    {" "}
+                    <Kbd>M</Kbd> music
+                  </>
+                )}
               </p>
             )}
           </div>

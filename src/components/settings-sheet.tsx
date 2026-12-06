@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { PlayIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import { LinkIcon, PlayIcon, PlusIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -23,8 +23,19 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSepa
 import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Slider } from "@/components/ui/slider"
+import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
+import {
+  BUILTIN_STATIONS,
+  fetchYouTubeTitle,
+  NO_MUSIC,
+  parseYouTubeId,
+  PHASE_NAMES,
+  type MusicSettings,
+  type Station,
+} from "@/lib/music"
+import type { PhaseKind } from "@/lib/plan"
 import { DEFAULT_SETTINGS, type Settings } from "@/lib/settings"
 import {
   addCustomSound,
@@ -61,6 +72,7 @@ export function SettingsSheet({ open, onOpenChange, settings, onChange }: Props)
             <TabsTrigger value="timer">Timer</TabsTrigger>
             <TabsTrigger value="look">Look</TabsTrigger>
             <TabsTrigger value="sounds">Sounds</TabsTrigger>
+            <TabsTrigger value="music">Music</TabsTrigger>
           </TabsList>
           {/* soft fade at the top edge so scrolled content reads as scrolling, not clipped */}
           <ScrollArea
@@ -75,6 +87,9 @@ export function SettingsSheet({ open, onOpenChange, settings, onChange }: Props)
             </TabsContent>
             <TabsContent value="sounds" className="pt-4">
               <SoundsTab settings={settings} set={set} />
+            </TabsContent>
+            <TabsContent value="music" className="pt-4">
+              <MusicTab music={settings.music} onChange={(m) => set("music", m)} />
             </TabsContent>
           </ScrollArea>
         </Tabs>
@@ -407,6 +422,150 @@ function SoundsTab({ settings, set }: { settings: Settings; set: SetFn }) {
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
+              </li>
+            ))}
+          </ul>
+        )}
+      </FieldSet>
+    </FieldGroup>
+  )
+}
+
+// ---------- Music ----------
+
+const PHASE_ORDER: PhaseKind[] = ["work", "break", "long", "intro"]
+
+function MusicTab({ music, onChange }: { music: MusicSettings; onChange: (m: MusicSettings) => void }) {
+  const [link, setLink] = useState("")
+  const [adding, setAdding] = useState(false)
+  const set = <K extends keyof MusicSettings>(key: K, value: MusicSettings[K]) => onChange({ ...music, [key]: value })
+
+  const add = async () => {
+    const videoId = parseYouTubeId(link)
+    if (!videoId) {
+      toast.error("That doesn't look like a YouTube link")
+      return
+    }
+    const existing = [...BUILTIN_STATIONS, ...music.custom].find((s) => s.videoId === videoId)
+    if (existing) {
+      onChange({ ...music, stationId: existing.id })
+      setLink("")
+      toast(`“${existing.name}” is already in the list`, { description: "Picked it for you." })
+      return
+    }
+    setAdding(true)
+    const name = (await fetchYouTubeTitle(videoId)) ?? `YouTube ${videoId}`
+    setAdding(false)
+    const station: Station = { id: `yt:${videoId}`, name, videoId }
+    onChange({ ...music, custom: [...music.custom, station], stationId: station.id })
+    setLink("")
+    toast.success(`Added “${name}”`)
+  }
+
+  const remove = (st: Station) => {
+    onChange({
+      ...music,
+      custom: music.custom.filter((c) => c.id !== st.id),
+      stationId: music.stationId === st.id ? NO_MUSIC : music.stationId,
+    })
+    toast(`Removed “${st.name}”`)
+  }
+
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel>Station</FieldLabel>
+        <Select value={music.stationId} onValueChange={(v) => set("stationId", v)}>
+          <SelectTrigger className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_MUSIC}>No music</SelectItem>
+            <SelectSeparator />
+            <SelectGroup>
+              <SelectLabel>Lofi Girl live radios</SelectLabel>
+              {BUILTIN_STATIONS.map((st) => (
+                <SelectItem key={st.id} value={st.id}>
+                  {st.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+            {music.custom.length > 0 && (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>Your links</SelectLabel>
+                  {music.custom.map((st) => (
+                    <SelectItem key={st.id} value={st.id}>
+                      {st.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </>
+            )}
+          </SelectContent>
+        </Select>
+        <FieldDescription>Streams from YouTube. Pauses with the timer, and live radios pick up live when it resumes.</FieldDescription>
+      </Field>
+
+      <FieldSet>
+        <FieldLegend variant="label">Play during</FieldLegend>
+        <div className="flex flex-col gap-3">
+          {PHASE_ORDER.map((k) => (
+            <Field key={k} orientation="horizontal">
+              <Switch
+                id={`music-${k}`}
+                checked={music.during[k]}
+                onCheckedChange={(on) => set("during", { ...music.during, [k]: on })}
+              />
+              <FieldLabel htmlFor={`music-${k}`} className="font-normal">
+                {PHASE_NAMES[k]}
+              </FieldLabel>
+            </Field>
+          ))}
+        </div>
+      </FieldSet>
+
+      <Field>
+        <FieldLabel>Music volume</FieldLabel>
+        <Slider value={[music.volume]} min={0} max={1} step={0.05} onValueChange={([v]) => set("volume", v)} />
+        <FieldDescription>Separate from the bell and ticks. Press M while the timer runs to mute.</FieldDescription>
+      </Field>
+
+      <Separator />
+
+      <FieldSet>
+        <FieldLegend>Add a YouTube link</FieldLegend>
+        <FieldDescription>Any video, playlist video or live stream. It's added to the list and picked.</FieldDescription>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void add()
+          }}
+        >
+          <div className="relative flex-1">
+            <LinkIcon className="text-muted-foreground pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2" />
+            <Input
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+              placeholder="https://youtu.be/…"
+              className="pl-8"
+              aria-label="YouTube link"
+            />
+          </div>
+          <Button type="submit" variant="outline" disabled={!link.trim() || adding}>
+            <PlusIcon /> Add
+          </Button>
+        </form>
+        {music.custom.length > 0 && (
+          <ul className="flex flex-col divide-y rounded-lg border">
+            {music.custom.map((st) => (
+              <li key={st.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                <span className="flex-1 truncate">{st.name}</span>
+                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${st.name}`} onClick={() => remove(st)}>
+                  <Trash2Icon />
+                </Button>
               </li>
             ))}
           </ul>

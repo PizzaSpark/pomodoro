@@ -1,3 +1,4 @@
+import { DEFAULT_MUSIC, type MusicSettings } from "./music"
 import type { SoundSlot } from "./sounds"
 
 export type Settings = {
@@ -18,6 +19,8 @@ export type Settings = {
   colors: Record<string, Record<string, string>>
   /** Which sound each slot plays: a built-in id, a custom sound id, or "none". */
   sounds: Record<SoundSlot, string>
+  /** Background music from YouTube, played during the phases picked. */
+  music: MusicSettings
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
     toBreak: "builtin:alarm",
     finished: "builtin:alarm",
   },
+  music: DEFAULT_MUSIC,
 }
 
 const KEY = "pomodoro.settings.v2"
@@ -50,6 +54,12 @@ export function loadSettings(): Settings {
       ...raw,
       sounds: { ...DEFAULT_SETTINGS.sounds, ...(raw.sounds ?? {}) },
       colors: raw.colors ?? {},
+      music: {
+        ...DEFAULT_MUSIC,
+        ...(raw.music ?? {}),
+        during: { ...DEFAULT_MUSIC.during, ...(raw.music?.during ?? {}) },
+        custom: Array.isArray(raw.music?.custom) ? raw.music.custom : [],
+      },
     }
   } catch {
     return DEFAULT_SETTINGS

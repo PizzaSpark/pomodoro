@@ -4,8 +4,9 @@ A full-screen pomodoro timer with swappable designs and custom sounds.
 
 - **Templates**: pick a look in Settings → Look and change its colours. *Classic* is a flat blue/green study timer; *Midnight* is a dark progress ring.
 - **Sounds**: a clock tick for the last 10 seconds of every phase and a bell between phases. Each sound slot can use a built-in sound or one you upload (kept in your browser).
+- **Music**: Settings → Music plays a Lofi Girl live radio (or any YouTube link you paste) during the phases you pick (work only by default). It pauses with the timer; <kbd>M</kbd> mutes it.
 - **Resume**: close the tab mid-session and the next visit offers to pick up where you left off.
-- Keyboard: <kbd>Space</kbd> start/pause · <kbd>N</kbd> skip · <kbd>Esc</kbd> stop · <kbd>F</kbd> fullscreen · <kbd>S</kbd> settings.
+- Keyboard: <kbd>Space</kbd> start/pause · <kbd>N</kbd> skip · <kbd>Esc</kbd> stop · <kbd>F</kbd> fullscreen · <kbd>S</kbd> settings · <kbd>M</kbd> mute music.
 
 Built with React, Vite, Tailwind CSS and [shadcn/ui](https://ui.shadcn.com).
 
