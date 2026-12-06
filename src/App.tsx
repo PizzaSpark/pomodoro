@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils"
 import { loadSettings, saveSettings, type Settings } from "@/lib/settings"
 import { PomodoroTimer, type SavedRun } from "@/lib/timer"
+import { faviconSvg, setFavicon } from "@/lib/favicon"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -71,8 +72,10 @@ export default function App() {
     else if (snap.phase?.kind === "intro") document.title = `Starting in ${Math.ceil(snap.remainingMs / 1000)}`
     else {
       const { m, s } = formatClock(snap.remainingMs)
-      document.title = `${m}:${s} · ${phaseLabel(snap).toLowerCase()}`
+      const label = snap.mode === "paused" ? "paused" : phaseLabel(snap).toLowerCase()
+      document.title = `${m}:${s} · ${label}`
     }
+    setFavicon(faviconSvg(snap))
   }, [snap])
 
   // controls fade out while running, back on mouse move
