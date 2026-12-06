@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { CheckIcon, ChevronsUpDownIcon, PlayIcon, PlusIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import { ChevronsUpDownIcon, PlayIcon, PlusIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -51,7 +51,6 @@ import {
   type SoundOption,
   type SoundSlot,
 } from "@/lib/sounds"
-import { cn } from "@/lib/utils"
 import { getTemplate, resolveColors, TEMPLATES } from "@/templates"
 
 type Props = {
@@ -535,9 +534,14 @@ function StationPicker({ music, onChange }: { music: MusicSettings; onChange: (m
   }
 
   const item = (st: Station) => (
-    <CommandItem key={st.id} value={st.id} keywords={[st.name, st.tags ?? ""]} onSelect={() => pick(st.id)}>
+    <CommandItem
+      key={st.id}
+      value={st.id}
+      keywords={[st.name, st.tags ?? ""]}
+      data-checked={music.stationId === st.id}
+      onSelect={() => pick(st.id)}
+    >
       <span className="truncate">{st.name}</span>
-      <CheckIcon className={cn("ml-auto", music.stationId === st.id ? "opacity-100" : "opacity-0")} />
     </CommandItem>
   )
 
@@ -552,7 +556,8 @@ function StationPicker({ music, onChange }: { music: MusicSettings; onChange: (m
       <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
         <Command>
           <CommandInput value={query} onValueChange={setQuery} placeholder="Search, or paste a YouTube link…" />
-          <CommandList>
+          {/* the list hides its scrollbar by default; with 20+ stations it should show there's more */}
+          <CommandList className="max-h-80 [scrollbar-color:color-mix(in_oklab,var(--muted-foreground)_45%,transparent)_transparent]! [scrollbar-width:thin]!">
             {/* a pasted link is never a search term, so these stay up whatever the filter says */}
             {pastedId &&
               (known ? (
@@ -570,9 +575,13 @@ function StationPicker({ music, onChange }: { music: MusicSettings; onChange: (m
               ))}
             {!pastedId && <CommandEmpty>No station matches. Paste a YouTube link to add your own.</CommandEmpty>}
             <CommandGroup>
-              <CommandItem value={NO_MUSIC} keywords={["no music", "off", "none", "silence"]} onSelect={() => pick(NO_MUSIC)}>
+              <CommandItem
+                value={NO_MUSIC}
+                keywords={["no music", "off", "none", "silence"]}
+                data-checked={music.stationId === NO_MUSIC}
+                onSelect={() => pick(NO_MUSIC)}
+              >
                 No music
-                <CheckIcon className={cn("ml-auto", music.stationId === NO_MUSIC ? "opacity-100" : "opacity-0")} />
               </CommandItem>
             </CommandGroup>
             <CommandSeparator />
