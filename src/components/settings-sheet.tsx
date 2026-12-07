@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ChevronsUpDownIcon, PlayIcon, PlusIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
+import { ChevronsUpDownIcon, InfoIcon, PlayIcon, PlusIcon, RotateCcwIcon, Trash2Icon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -38,7 +39,7 @@ import {
   type MusicSettings,
   type Station,
 } from "@/lib/music"
-import type { PhaseKind } from "@/lib/plan"
+import { buildPlan, type Phase, type PhaseKind } from "@/lib/plan"
 import { DEFAULT_SETTINGS, type Settings } from "@/lib/settings"
 import {
   addCustomSound,
@@ -58,9 +59,13 @@ type Props = {
   onOpenChange: (open: boolean) => void
   settings: Settings
   onChange: (s: Settings) => void
+  /** The plan of the run in progress (running or paused), or null when idle. */
+  runPlan: Phase[] | null
+  /** Throw away the run in progress and start a fresh one with the current settings. */
+  onRestart: () => void
 }
 
-export function SettingsSheet({ open, onOpenChange, settings, onChange }: Props) {
+export function SettingsSheet({ open, onOpenChange, settings, onChange, runPlan, onRestart }: Props) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value })
 
   return (
@@ -83,7 +88,7 @@ export function SettingsSheet({ open, onOpenChange, settings, onChange }: Props)
             style={{ maskImage: "linear-gradient(to bottom, transparent 0, #000 18px)", WebkitMaskImage: "linear-gradient(to bottom, transparent 0, #000 18px)" }}
           >
             <TabsContent value="timer" className="pt-4">
-              <TimerTab settings={settings} set={set} />
+              <TimerTab settings={settings} set={set} runPlan={runPlan} onRestart={onRestart} />
             </TabsContent>
             <TabsContent value="look" className="pt-4">
               <LookTab settings={settings} onChange={onChange} />
@@ -156,16 +161,51 @@ function NumberInput(props: NumberProps) {
   )
 }
 
-function TimerTab({ settings, set }: { settings: Settings; set: SetFn }) {
+/** What the run in progress uses, read back from its plan. A value the plan can't tell is left out. */
+function runValues(plan: Phase[]): Partial<Record<keyof Settings, number>> {
+  const first = (k: PhaseKind) => plan.find((p) => p.kind === k)
+  const min = (p?: Phase) => (p ? p.sec / 60 : undefined)
+  const long = first("long")
+  return {
+    workMin: min(first("work")),
+    breakMin: min(first("break")),
+    sessions: Math.max(...plan.map((p) => p.session)),
+    introSec: first("intro")?.sec ?? 0,
+    longMin: min(long),
+    longEvery: long?.session,
+  }
+}
+
+/** "25 min work, 5 min break, 4 sessions" for the run in progress. */
+function describeRun(v: ReturnType<typeof runValues>) {
+  const n = (x: number) => +x.toFixed(2)
+  const parts: string[] = []
+  if (v.workMin !== undefined) parts.push(`${n(v.workMin)} min work`)
+  if (v.breakMin !== undefined) parts.push(`${n(v.breakMin)} min break`)
+  if (v.sessions) parts.push(`${v.sessions} session${v.sessions === 1 ? "" : "s"}`)
+  return parts.join(", ")
+}
+
+type TimerTabProps = { settings: Settings; set: SetFn; runPlan: Phase[] | null; onRestart: () => void }
+
+function TimerTab({ settings, set, runPlan, onRestart }: TimerTabProps) {
+  // only worth saying anything when a run is going and these settings would actually change it
+  const differs = !!runPlan && JSON.stringify(buildPlan(settings)) !== JSON.stringify(runPlan)
+  const run = differs && runPlan ? runValues(runPlan) : {}
+  const was = (key: keyof Settings, unit = "") => {
+    const v = run[key]
+    return v !== undefined && v !== settings[key] ? `This run: ${+v.toFixed(2)}${unit}` : undefined
+  }
   return (
     <FieldGroup>
       <div className="grid grid-cols-2 gap-4">
-        <NumberField id="work" label="Work (min)" value={settings.workMin} min={1} max={240} onChange={(v) => set("workMin", v)} />
-        <NumberField id="break" label="Break (min)" value={settings.breakMin} min={1} max={120} onChange={(v) => set("breakMin", v)} />
-        <NumberField id="sessions" label="Sessions" value={settings.sessions} min={1} max={24} onChange={(v) => set("sessions", v)} />
+        <NumberField id="work" label="Work (min)" description={was("workMin", " min")} value={settings.workMin} min={1} max={240} onChange={(v) => set("workMin", v)} />
+        <NumberField id="break" label="Break (min)" description={was("breakMin", " min")} value={settings.breakMin} min={1} max={120} onChange={(v) => set("breakMin", v)} />
+        <NumberField id="sessions" label="Sessions" description={was("sessions")} value={settings.sessions} min={1} max={24} onChange={(v) => set("sessions", v)} />
         <NumberField
           id="intro"
           label="Start countdown (s)"
+          description={was("introSec", " s")}
           value={settings.introSec}
           min={0}
           max={60}
@@ -177,15 +217,30 @@ function TimerTab({ settings, set }: { settings: Settings; set: SetFn }) {
         <NumberField
           id="longEvery"
           label="Long break every"
-          description="Sessions. 0 turns it off."
+          description={was("longEvery") ?? "Sessions. 0 turns it off."}
           value={settings.longEvery}
           min={0}
           max={12}
           onChange={(v) => set("longEvery", v)}
         />
-        <NumberField id="longMin" label="Long break (min)" value={settings.longMin} min={1} max={120} onChange={(v) => set("longMin", v)} />
+        <NumberField id="longMin" label="Long break (min)" description={was("longMin", " min")} value={settings.longMin} min={1} max={120} onChange={(v) => set("longMin", v)} />
       </div>
-      <p className="text-muted-foreground text-xs">Timer changes apply the next time you press Start.</p>
+      {differs && (
+        <Alert>
+          <InfoIcon />
+          <AlertTitle>Not used by the timer that's running</AlertTitle>
+          <AlertDescription>
+            <p>
+              It's still on {describeRun(run)}. Your changes start the next time you press Start, or restart now to use them. Restarting
+              starts over from session 1.
+            </p>
+            <Button size="sm" className="mt-2" onClick={onRestart}>
+              <RotateCcwIcon data-icon="inline-start" />
+              Restart with new timings
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
     </FieldGroup>
   )
 }

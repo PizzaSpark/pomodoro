@@ -317,7 +317,13 @@ export default function App() {
           setSaved(null)
         }}
       />
-      <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onChange={setSettings} />
+      <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} onChange={setSettings} runPlan={active ? snap.plan : null}
+        onRestart={() => {
+          timer.stop()
+          void timer.start()
+          setSettingsOpen(false)
+        }}
+      />
       <Toaster position="bottom-left" />
     </TooltipProvider>
   )
