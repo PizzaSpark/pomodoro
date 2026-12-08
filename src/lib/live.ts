@@ -1,12 +1,12 @@
 import type { Snapshot } from "./timer"
 
 /**
- * Reports this tab's timer to the live sessions server, so the owner can watch
+ * Checks this tab's timer in with /api/live (api/live.ts), so the owner can watch
  * everyone's sessions on /admin. Anonymous: a random id per browser, no names.
- * If the server isn't reachable it keeps quietly retrying and the app is unaffected.
+ * If the check-in fails, the next one just tries again and the app is unaffected.
  */
 
-/** What one tab tells the server. Mirrored in server/index.mjs. */
+/** What one tab tells the server. Mirrored by clean() in api/live.ts. */
 export type LiveState = {
   mode: Snapshot["mode"]
   kind: "intro" | "work" | "break" | "long" | null
@@ -29,20 +29,21 @@ export type LiveSession = {
   state: LiveState | null
 }
 
-/** ws(s)://host/live: VITE_LIVE_URL when the server lives elsewhere, else this site. */
-export function liveUrl() {
-  const env = import.meta.env.VITE_LIVE_URL as string | undefined
-  if (env) return env
-  return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/live`
-}
+export const LIVE_ENDPOINT = "/api/live"
+/** Check in this often even when nothing changed, so the tab counts as still open. */
+const HEARTBEAT_MS = 20_000
+/** Changes within this window go out as one check-in. */
+const DEBOUNCE_MS = 1_000
 
 const VISITOR_KEY = "pomodoro.visitor"
+
+const randomId = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0")
 
 function visitorId() {
   try {
     let id = localStorage.getItem(VISITOR_KEY)
     if (!id) {
-      id = Math.random().toString(36).slice(2, 10)
+      id = randomId()
       localStorage.setItem(VISITOR_KEY, id)
     }
     return id
@@ -52,59 +53,60 @@ function visitorId() {
 }
 
 export class LiveReporter {
-  private ws: WebSocket | null = null
+  /** One per open tab. */
+  private conn = randomId()
+  private visitor = visitorId()
   private state: LiveState | null = null
   private sentKey = ""
-  private retry = 1000
-  private timer: number | undefined
-  private closed = false
-  private visitor = visitorId()
+  private debounce: number | undefined
+  private heartbeat: number
 
   constructor() {
-    this.connect()
+    this.heartbeat = window.setInterval(() => this.send(true), HEARTBEAT_MS)
+    window.addEventListener("pagehide", this.leave)
   }
 
-  private connect = () => {
-    if (this.closed) return
-    let ws: WebSocket
-    try {
-      ws = new WebSocket(liveUrl())
-    } catch {
-      return
-    }
-    this.ws = ws
-    ws.onopen = () => {
-      this.retry = 1000
-      this.sentKey = ""
-      this.flush()
-    }
-    ws.onclose = () => {
-      this.ws = null
-      if (this.closed) return
-      this.timer = window.setTimeout(this.connect, this.retry)
-      this.retry = Math.min(this.retry * 2, 60_000)
-    }
-  }
-
-  /** Call with every timer update; only real changes go over the wire. */
+  /** Call with every timer update; only real changes go out, batched. */
   report(state: LiveState) {
     this.state = state
-    this.flush()
+    // a check-in already waiting picks up the latest state when it fires (not
+    // restarted: while running this is called every second)
+    if (this.key(state) === this.sentKey || this.debounce !== undefined) return
+    this.debounce = window.setTimeout(() => this.send(false), DEBOUNCE_MS)
   }
 
-  private flush() {
+  // remainingMs changes every second while running; endsAt already says it all
+  private key(s: LiveState) {
+    return JSON.stringify({ ...s, remainingMs: s.mode === "running" ? 0 : s.remainingMs, endsAt: Math.round(s.endsAt / 2000) })
+  }
+
+  private send(force: boolean) {
+    clearTimeout(this.debounce)
+    this.debounce = undefined
     const s = this.state
-    if (!s || this.ws?.readyState !== WebSocket.OPEN) return
-    // remainingMs changes every second while running; endsAt already says it all
-    const key = JSON.stringify({ ...s, remainingMs: s.mode === "running" ? 0 : s.remainingMs, endsAt: Math.round(s.endsAt / 2000) })
-    if (key === this.sentKey) return
+    if (!s) return
+    const key = this.key(s)
+    if (!force && key === this.sentKey) return
     this.sentKey = key
-    this.ws.send(JSON.stringify({ type: "state", visitor: this.visitor, state: s }))
+    fetch(LIVE_ENDPOINT, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ conn: this.conn, visitor: this.visitor, state: s }),
+      keepalive: true,
+    }).catch(() => {
+      this.sentKey = "" // try again with the next update or heartbeat
+    })
+  }
+
+  /** The tab is closing: drop it from the list straight away. */
+  private leave = () => {
+    navigator.sendBeacon?.(LIVE_ENDPOINT, JSON.stringify({ conn: this.conn, leave: true }))
   }
 
   close() {
-    this.closed = true
-    clearTimeout(this.timer)
-    this.ws?.close()
+    clearInterval(this.heartbeat)
+    clearTimeout(this.debounce)
+    window.removeEventListener("pagehide", this.leave)
+    this.leave()
   }
 }

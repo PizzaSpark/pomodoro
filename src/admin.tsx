@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { liveUrl, type LiveSession } from "@/lib/live"
+import { LIVE_ENDPOINT, type LiveSession } from "@/lib/live"
 import { cn } from "@/lib/utils"
 import { formatClock } from "@/templates/types"
 
@@ -19,10 +19,12 @@ const PHASE = {
 } as const
 
 const KEY = "pomodoro.adminKey"
+/** How often the page asks for the latest list. Tabs check in every ~20 s, changes within ~1 s. */
+const POLL_MS = 5000
 
 type Status = "connecting" | "live" | "offline" | "denied"
 
-/** /admin: every open pomodoro tab, live. Needs the server's ADMIN_KEY. */
+/** /admin: every open pomodoro tab, live. Needs the ADMIN_KEY from the Vercel project. */
 export default function AdminPage() {
   const [key, setKey] = useState(() => localStorage.getItem(KEY) ?? "")
   const [sessions, setSessions] = useState<LiveSession[]>([])
@@ -37,34 +39,33 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!key) return
-    let ws: WebSocket
-    let retry: number | undefined
+    let timer: number | undefined
     let stopped = false
-    const connect = () => {
-      setStatus("connecting")
-      ws = new WebSocket(`${liveUrl()}?admin=${encodeURIComponent(key)}`)
-      ws.onmessage = (e) => {
-        const msg = JSON.parse(e.data)
-        if (msg.type === "sessions") {
-          setSessions(msg.sessions)
-          setStatus("live")
-        }
-      }
-      ws.onclose = (e) => {
+    const poll = async () => {
+      clearTimeout(timer)
+      if (stopped) return
+      try {
+        const res = await fetch(LIVE_ENDPOINT, { headers: { authorization: `Bearer ${key}` }, cache: "no-store" })
         if (stopped) return
-        if (e.code === 4001) {
-          setStatus("denied")
-          return
-        }
-        setStatus("offline")
-        retry = window.setTimeout(connect, 3000)
+        if (res.status === 401) return setStatus("denied")
+        if (!res.ok) throw new Error(String(res.status))
+        const data = (await res.json()) as { sessions: LiveSession[] }
+        if (stopped) return
+        setSessions(data.sessions)
+        setStatus("live")
+      } catch {
+        if (!stopped) setStatus("offline")
       }
+      // only poll while the page is being looked at
+      if (!stopped && !document.hidden) timer = window.setTimeout(poll, POLL_MS)
     }
-    connect()
+    const onVis = () => !document.hidden && void poll()
+    document.addEventListener("visibilitychange", onVis)
+    void poll()
     return () => {
       stopped = true
-      clearTimeout(retry)
-      ws.close()
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", onVis)
     }
   }, [key, attempt])
 
@@ -218,7 +219,7 @@ function Stat({ label, value, color }: { label: string; value: number; color?: s
 }
 
 function StatusDot({ status }: { status: Status }) {
-  const text = { connecting: "Connecting…", live: "Live", offline: "Server offline, retrying…", denied: "" }[status]
+  const text = { connecting: "Connecting…", live: "Live", offline: "Can't reach the server, retrying…", denied: "" }[status]
   return (
     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
       <span
@@ -236,7 +237,7 @@ function KeyForm({ denied, onSubmit }: { denied: boolean; onSubmit: (key: string
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Live sessions</CardTitle>
-          <CardDescription>Enter the admin key set on the server (ADMIN_KEY).</CardDescription>
+          <CardDescription>Enter the ADMIN_KEY set in your Vercel project.</CardDescription>
         </CardHeader>
         <CardContent>
           <form

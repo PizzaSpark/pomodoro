@@ -20,22 +20,19 @@ pnpm build     # typecheck + production build into dist/
 
 ## Live sessions (admin)
 
-`/admin` shows everyone who has the app open, live: whether they're working, on a break or paused, the time left, which session they're on, their browser and device, and their music. Nobody signs in or gives a name. Each browser gets a random id, and nothing else about the person is sent.
+`/admin` shows everyone who has the app open: whether they're working, on a break or paused, the time left, which session they're on, their browser and device, and their music. Nobody signs in or gives a name. Each browser gets a random id, and nothing else about the person is sent.
 
-It needs the small WebSocket server in `server/index.mjs`. Tabs report to it at `/live`, and the admin page needs its `ADMIN_KEY` to read from it.
+It runs on Vercel alone. Every open tab checks in with the function in `api/live.ts` when its timer changes and every 20 seconds. The admin page asks for the list every 5 seconds while it's open, so changes show up within a few seconds. A tab that stops checking in (closed, crashed, laptop asleep) drops off after 90 seconds, or straight away when it's closed normally.
 
-```sh
-echo ADMIN_KEY=dev-admin-key > .env
-pnpm server    # live server on :8787 (reads .env)
-pnpm dev       # the app proxies /live to it; open /admin and enter the key
-```
+**Set up on Vercel (once):**
 
-**Deploying**, either:
+1. In the project, go to **Storage** → **Create Database** → **Upstash for Redis** (the free plan is plenty) and connect it to the project. This adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+2. In **Settings** → **Environment Variables**, add `ADMIN_KEY` with a long random value. It's the password for `/admin`.
+3. Redeploy, open `https://your-site/admin` and enter the key.
 
-- **One server for everything**: `pnpm build`, then run `ADMIN_KEY=… node server/index.mjs` on a host that keeps a process running (Render, Fly.io, Railway, a VPS). It serves the built app too, with `/admin` at `https://your-host/admin`. `PORT` sets the port.
-- **App stays where it is (e.g. Vercel), server somewhere else**: Vercel can't hold WebSockets, so host the server on one of the above and build the app with `VITE_LIVE_URL=wss://your-server/live`.
+**Locally**, `pnpm dev` runs the function too. Put `ADMIN_KEY=…` in `.env`. Without Redis settings it keeps the list in memory.
 
-If the server is down the app works as before. It just keeps quietly retrying.
+If the function or database is down, the app works as before. Check-ins just fail quietly.
 
 ## Adding a template
 
