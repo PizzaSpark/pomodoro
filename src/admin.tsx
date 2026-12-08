@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { LaptopIcon, LogOutIcon, MusicIcon, SmartphoneIcon } from "lucide-react"
+import { LaptopIcon, LogOutIcon, MoonIcon, MusicIcon, SmartphoneIcon, SunIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,7 @@ const PHASE = {
 } as const
 
 const KEY = "pomodoro.adminKey"
+const THEME_KEY = "pomodoro.adminTheme"
 /** How often the page asks for the latest list. Tabs check in every ~20 s, changes within ~1 s. */
 const POLL_MS = 5000
 
@@ -32,6 +33,7 @@ export default function AdminPage() {
   // bumped on every key submit, so retrying the same key reconnects
   const [attempt, setAttempt] = useState(0)
   const now = useNow()
+  const [dark, toggleDark] = useDarkMode()
 
   useEffect(() => {
     document.title = "Live sessions · Pomodoro"
@@ -72,6 +74,8 @@ export default function AdminPage() {
   if (!key || status === "denied") {
     return (
       <KeyForm
+        dark={dark}
+        onToggleDark={toggleDark}
         denied={status === "denied"}
         onSubmit={(k) => {
           localStorage.setItem(KEY, k)
@@ -99,6 +103,7 @@ export default function AdminPage() {
         </div>
         <div className="flex items-center gap-2">
           <StatusDot status={status} />
+          <ThemeButton dark={dark} onToggle={toggleDark} />
           <Button
             variant="ghost"
             size="sm"
@@ -230,10 +235,31 @@ function StatusDot({ status }: { status: Status }) {
   )
 }
 
-function KeyForm({ denied, onSubmit }: { denied: boolean; onSubmit: (key: string) => void }) {
+function ThemeButton({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
+  return (
+    <Button variant="ghost" size="icon-sm" onClick={onToggle} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
+      {dark ? <SunIcon /> : <MoonIcon />}
+    </Button>
+  )
+}
+
+function KeyForm({
+  denied,
+  onSubmit,
+  dark,
+  onToggleDark,
+}: {
+  denied: boolean
+  onSubmit: (key: string) => void
+  dark: boolean
+  onToggleDark: () => void
+}) {
   const [value, setValue] = useState("")
   return (
-    <main className="grid min-h-svh place-items-center bg-background px-4 text-foreground">
+    <main className="relative grid min-h-svh place-items-center bg-background px-4 text-foreground">
+      <div className="absolute top-4 right-4">
+        <ThemeButton dark={dark} onToggle={onToggleDark} />
+      </div>
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Live sessions</CardTitle>
@@ -277,6 +303,39 @@ function ago(ms: number) {
   if (min < 60) return `${min} min`
   const h = Math.floor(min / 60)
   return `${h} h ${min % 60} min`
+}
+
+/** Dark mode for /admin: follows the system until toggled, then remembers the choice. */
+function useDarkMode() {
+  const [saved, setSaved] = useState(() => localStorage.getItem(THEME_KEY) as "dark" | "light" | null)
+  const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches)
+  const dark = saved ? saved === "dark" : systemDark
+
+  useEffect(() => {
+    const mq = matchMedia("(prefers-color-scheme: dark)")
+    const onChange = () => setSystemDark(mq.matches)
+    mq.addEventListener("change", onChange)
+    return () => mq.removeEventListener("change", onChange)
+  }, [])
+
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle("dark", dark)
+    root.style.colorScheme = dark ? "dark" : "light"
+    return () => {
+      root.classList.remove("dark")
+      root.style.colorScheme = ""
+    }
+  }, [dark])
+
+  const toggle = () => {
+    const next = dark ? "light" : "dark"
+    // back to following the system when the choice matches it
+    if ((next === "dark") === systemDark) localStorage.removeItem(THEME_KEY)
+    else localStorage.setItem(THEME_KEY, next)
+    setSaved((next === "dark") === systemDark ? null : next)
+  }
+  return [dark, toggle] as const
 }
 
 function useNow() {
