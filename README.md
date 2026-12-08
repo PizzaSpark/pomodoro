@@ -18,6 +18,25 @@ pnpm dev       # http://localhost:5173
 pnpm build     # typecheck + production build into dist/
 ```
 
+## Live sessions (admin)
+
+`/admin` shows everyone who has the app open, live: whether they're working, on a break or paused, the time left, which session they're on, their browser and device, and their music. Nobody signs in or gives a name. Each browser gets a random id, and nothing else about the person is sent.
+
+It needs the small WebSocket server in `server/index.mjs`. Tabs report to it at `/live`, and the admin page needs its `ADMIN_KEY` to read from it.
+
+```sh
+echo ADMIN_KEY=dev-admin-key > .env
+pnpm server    # live server on :8787 (reads .env)
+pnpm dev       # the app proxies /live to it; open /admin and enter the key
+```
+
+**Deploying**, either:
+
+- **One server for everything**: `pnpm build`, then run `ADMIN_KEY=… node server/index.mjs` on a host that keeps a process running (Render, Fly.io, Railway, a VPS). It serves the built app too, with `/admin` at `https://your-host/admin`. `PORT` sets the port.
+- **App stays where it is (e.g. Vercel), server somewhere else**: Vercel can't hold WebSockets, so host the server on one of the above and build the app with `VITE_LIVE_URL=wss://your-server/live`.
+
+If the server is down the app works as before. It just keeps quietly retrying.
+
 ## Adding a template
 
 1. Make a folder in `src/templates/` that exports a `Template` (see `src/templates/types.ts` and `classic/` as an example).

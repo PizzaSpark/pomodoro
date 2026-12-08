@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 import { loadSettings, saveSettings, type Settings } from "@/lib/settings"
 import { PomodoroTimer, type SavedRun } from "@/lib/timer"
 import { faviconSvg, setFavicon } from "@/lib/favicon"
+import { LiveReporter } from "@/lib/live"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,6 +60,28 @@ export default function App() {
   useWakeLock(snap.mode === "running")
   const [muted, setMuted] = useState(false)
   const music = useMusic(settings.music, snap, muted)
+
+  // tell the live sessions server (watched on /admin) what this tab's timer is doing
+  const live = useRef<LiveReporter | null>(null)
+  useEffect(() => {
+    const reporter = new LiveReporter()
+    live.current = reporter
+    return () => reporter.close()
+  }, [])
+  const musicPlaying = music.state === "playing" && !muted ? (music.station?.name ?? "") : ""
+  useEffect(() => {
+    live.current?.report({
+      mode: snap.mode,
+      kind: snap.mode === "idle" ? null : (snap.phase?.kind ?? null),
+      session: snap.phase?.session ?? 0,
+      sessions,
+      remainingMs: snap.remainingMs,
+      totalMs: snap.totalMs,
+      endsAt: snap.mode === "running" ? snap.at + snap.remainingMs : 0,
+      template: settings.templateId,
+      music: musicPlaying,
+    })
+  }, [snap, sessions, settings.templateId, musicPlaying])
 
   // phone browser bar matches the background
   useEffect(() => {

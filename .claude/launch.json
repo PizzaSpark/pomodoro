@@ -4,8 +4,21 @@
     {
       "name": "pomodoro",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["dev", "--port", "5178", "--strictPort"],
+      "runtimeArgs": [
+        "dev",
+        "--port",
+        "5178",
+        "--strictPort"
+      ],
       "port": 5178
+    },
+    {
+      "name": "live-server",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "server"
+      ],
+      "port": 8787
     }
   ]
 }

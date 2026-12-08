@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 
 .vercel
+
+# local secrets (ADMIN_KEY)
+.env
